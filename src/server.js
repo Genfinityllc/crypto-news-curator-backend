@@ -762,6 +762,8 @@ const COMPANIES_LIST = [
   // from crowdbrain.ai's own header (owner 2026-11-23): violet mark with the white wordmark, and all white
   { symbol: 'CROWDBRAIN', name: 'CrowdBrain', type: 'company' },
   { symbol: 'CROWDBRAIN_WHITE', name: 'CrowdBrain (all white)', type: 'company' },
+  { symbol: 'GOLDMANSACHS', name: 'Goldman Sachs', type: 'company' },
+  { symbol: 'CMEGROUP', name: 'CME Group', type: 'company' },
   { symbol: 'KRAKEN', name: 'Kraken', type: 'company' },
   { symbol: 'KUCOIN', name: 'KuCoin', type: 'company' },
   { symbol: 'BINANCE', name: 'Binance Exchange', type: 'company' },

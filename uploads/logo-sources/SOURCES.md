@@ -38,3 +38,11 @@ THINKINGCRYPTO and THINKINGCRYPTOFULL_FULL (the site's own files are smaller
 than ours or laid out differently). CANTON and SEC_FULL are fine line art, not
 see-through. The cover studio still makes library logos solid when they are
 placed (frontend `solidLogo.js`), which covers these.
+
+## Added 2026-12-01 (owner: "can you also add Goldman Sachs and CME logos to the design studio logos?")
+
+| Symbol | Drawn from | Notes |
+|---|---|---|
+| GOLDMANSACHS | Goldman Sachs's own file host, loaded by the header of goldmansachs.com: https://cdn.gs.com/images/goldman-sachs/v1/gs-horizontal-lg.svg | The current two-line wordmark (since the 2022 rebrand; the old blue box is no longer used). The file draws it black at 95% opacity; for dark covers the black became white and the 95% was taken out, so it is fully solid. Kept here as `GOLDMANSACHS.svg` with those two changes. |
+| CMEGROUP | Wikimedia Commons, "CME Group Logo.svg": https://upload.wikimedia.org/wikipedia/commons/f/f0/CME_Group_Logo.svg (taken from cmegroup.com in April 2019, says Commons) | cmegroup.com refuses automated reads under its terms, so the site's own file could not be fetched or compared. Blue globe #0071BA; its black lettering became white for dark covers, and a viewBox was added so it scales. Kept here as `CMEGROUP.svg` with those two changes. |
+
