@@ -1423,6 +1423,36 @@ const LOGO_SYMBOL_ALIASES = {
   '21SHARES': '21SHARES'
 };
 
+// GET /api/cover-generator/logo-svg/:symbol - the logo as a vector, when we have one
+// (owner 2026-12-01: "THE LOGOS SEEM TO BE PIXELATED ... I would think an svg
+// would never get pixelated since its vector"). The Studio draws a logo from
+// this file at whatever size it is shown, so it never shows pixels. The files
+// in uploads/logo-svg are the brands' own vectors as the PNGs were drawn from
+// them (dark-background colours; see uploads/logo-sources/SOURCES.md). A
+// symbol without one answers 404 and the Studio uses the PNG.
+app.get('/api/cover-generator/logo-svg/:symbol', async (req, res) => {
+  res.set('Access-Control-Allow-Origin', '*');
+  res.set('Access-Control-Allow-Methods', 'GET');
+  const sym = String(req.params.symbol || '').toUpperCase().replace(/[^A-Z0-9_]/g, '');
+  if (!sym) return res.status(404).end();
+  const tries = [sym];
+  if (LOGO_SYMBOL_ALIASES[sym]) tries.push(LOGO_SYMBOL_ALIASES[sym]);
+  for (const t of tries) {
+    try {
+      const svg = await fs.readFile(path.join(__dirname, '../uploads/logo-svg', `${t}.svg`));
+      res.set('Content-Type', 'image/svg+xml; charset=utf-8');
+      res.set('Cache-Control', 'public, max-age=3600');
+      // drawn only as a picture: nothing in it may run
+      res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+      res.set('X-Content-Type-Options', 'nosniff');
+      return res.send(svg);
+    } catch (e) {
+      // not this name
+    }
+  }
+  return res.status(404).end();
+});
+
 // GET /api/cover-generator/logo-preview/:symbol - Get logo preview image
 app.get('/api/cover-generator/logo-preview/:symbol', async (req, res) => {
   try {
