@@ -1869,10 +1869,12 @@ app.post('/api/cover-generator/generate', async (req, res) => {
         // Background-only: build a real backdrop brief (environment + material +
         // composed negative space) instead of a logo prompt with the logo deleted.
         stylePrompt = isBackgroundOnly
-          ? styleCatalog.getBackdropPrompt(styleId, sharedColorOverrides, customSubject || null, patternOverrides, ['center', 'left', 'right', 'bottom', 'none'].includes(copySpace) ? copySpace : 'center')
+          ? styleCatalog.getBackdropPrompt(styleId, sharedColorOverrides, customSubject || null, patternOverrides, ['center', 'left', 'right', 'bottom', 'none'].includes(copySpace) ? copySpace : 'center', typeof customPrompt === 'string' ? customPrompt : '')
           : styleCatalog.getStylePrompt(styleId, network.toUpperCase(), sharedColorOverrides, customSubject || null, logoOverrides, patternOverrides, palettesBySymbol);
-        // Phase 4: customPrompt is also honored in style-template mode — appended last
-        if (customPrompt && typeof customPrompt === 'string' && customPrompt.trim().length > 0) {
+        // Phase 4: customPrompt is also honored in style-template mode — appended last.
+        // A backdrop (no logo) has it built into its brief above instead, as the
+        // person's direction inside the backdrop rules (no text, clear space).
+        if (!isBackgroundOnly && customPrompt && typeof customPrompt === 'string' && customPrompt.trim().length > 0) {
           stylePrompt += ` ADDITIONAL USER INSTRUCTIONS (apply these on top of the style, they take priority for any conflict): ${customPrompt.trim()}`;
           logger.info(`📝 Custom prompt appended to style: "${customPrompt.substring(0, 60)}..."`);
         }

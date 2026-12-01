@@ -75,6 +75,38 @@ const BACKDROP_QUALITY = {
 };
 
 // Where a backdrop keeps calm room for a logo and headline.
+/**
+ * The person's own direction for a backdrop: keywords or a short description
+ * typed in the Studio's AI backdrop tab (owner 2026-12-01: "use key words for
+ * the generation of the background for any style selected ... either key
+ * words or a prompt"). It decides WHAT the backdrop shows; the style decides
+ * how it looks. The fixed rules stay: no text, letters, logos or interface,
+ * the clear space for the logo and headline, and a black base for the black
+ * backdrop styles.
+ */
+function cleanDirection(text) {
+  if (typeof text !== 'string') return '';
+  return text
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 600);
+}
+function directionClause(direction, { blackBase = false } = {}) {
+  const d = cleanDirection(direction);
+  if (!d) return '';
+  // a list of words or short phrases reads as themes; anything else as a description
+  const isKeywords = !/[.!?]/.test(d) && d.split(/[,;\n]/).every((w) => w.trim().split(' ').length <= 4);
+  const what = isKeywords
+    ? `Build the scene around these themes: ${d}. Show them as abstract or symbolic imagery, not as written words.`
+    : `Build the scene from this description: ${d}`;
+  return [
+    `DIRECTION FROM THE PERSON MAKING THE COVER (this decides the subject, the forms and the mood): ${what}`,
+    'Render that direction entirely in this style: its look, material, lighting and texture described above stay exactly as they are; the direction replaces only what is shown.',
+    `It never overrides these rules: no text, letters, numbers, logos, emblems, coin faces or interface anywhere (if the direction names a brand, a word or a number, show its idea, never its name or mark); keep the calm clear space described in COMPOSITION${blackBase ? '; keep the pure black base and the two accent colours' : ''}.`,
+  ].join(' ');
+}
+
 const BACKDROP_SPACE = {
   center: 'Keep the central area of the frame (roughly the middle 45 percent of the width) calm and uncluttered: smooth, low-detail, evenly toned space where a logo will be placed later. Concentrate the forms and visual interest toward the left and right edges and the corners so they frame the center.',
   left: 'Keep the LEFT half of the frame calm and uncluttered: smooth, low-detail, evenly toned space where a logo and headline will be placed later. Concentrate the forms and visual interest in the right third of the frame.',
@@ -1506,9 +1538,10 @@ class StyleCatalogService {
    *
    * copySpace: 'center' | 'left' | 'right' | 'bottom' | 'none'
    */
-  getBackdropPrompt(styleId, colorOverrides = null, customSubject = null, patternOverrides = null, copySpace = 'center') {
+  getBackdropPrompt(styleId, colorOverrides = null, customSubject = null, patternOverrides = null, copySpace = 'center', direction = '') {
     const style = this.styles[styleId] || Object.values(this.styles)[0];
-    if (style.backdrop) return this._blackBackdropPrompt(style, colorOverrides, copySpace);
+    if (style.backdrop) return this._blackBackdropPrompt(style, colorOverrides, copySpace, direction);
+    const directed = cleanDirection(direction);
     let raw = style.prompt('');
 
     if (style.patternOptions?.enabled) {
@@ -1561,7 +1594,9 @@ class StyleCatalogService {
       'Abstract editorial BACKDROP plate for a financial news cover, wide 2:1 composition. This image is a background only: it contains NO logo, NO emblem, NO symbol, NO coin faces, NO letters, NO numbers, NO text and NO user interface of any kind.',
       look ? `LOOK AND MATERIAL: ${look}.` : '',
       scene ? `SCENE: ${scene}.` : '',
-      elements ? `FORMS: abstract ${elements} rendered in the same material and lighting, at varied sizes and depths.` : '',
+      // with a direction, the style's own default forms give way to it
+      elements && !directed ? `FORMS: abstract ${elements} rendered in the same material and lighting, at varied sizes and depths.` : '',
+      directed ? directionClause(directed) : '',
       `COMPOSITION: ${spaceText} Arrange everything as a deliberate, art-directed composition with layered depth (foreground, midground, background), a considered lighting falloff and a clear visual rhythm, so the frame reads as a finished premium backdrop and never as an empty void.`,
       `QUALITY: restrained, sophisticated, institutional art direction with physically plausible materials and lighting. Never cartoonish, toy-like, plasticky or clip-art. No gears or cogs, no circuit boards, no wireframes, no flowing code, no server racks, no mascots or cartoon characters${ATMOSPHERIC_STYLES.has(styleId) ? '' : ', no fog, haze or smoke'}.`
     ];
@@ -1579,7 +1614,7 @@ class StyleCatalogService {
    * backgrounds), whatever background colour the request carries; only the two
    * accent colours follow the Studio's palette.
    */
-  _blackBackdropPrompt(style, colorOverrides = null, copySpace = 'center') {
+  _blackBackdropPrompt(style, colorOverrides = null, copySpace = 'center', direction = '') {
     const hex = (v) => (typeof v === 'string' && /^#[0-9a-f]{3,8}$/i.test(v.trim()) ? v.trim() : '');
     const d = style.defaultColors || {};
     const a1 = hex(colorOverrides && colorOverrides.elementColor) || d.elementColor || '#ffffff';
@@ -1591,6 +1626,8 @@ class StyleCatalogService {
       'Abstract editorial BACKDROP plate for a financial news cover, wide composition. This image is a background only: it contains NO logo, NO emblem, NO symbol, NO coin faces, NO letters, NO numbers, NO text and NO user interface of any kind.',
       `LOOK AND MATERIAL: ${style.backdrop.look}.`,
       `SCENE: ${fill(style.backdrop.scene)}`,
+      // the person's keywords or description: what is shown, in this look (see directionClause)
+      cleanDirection(direction) ? directionClause(direction, { blackBase: true }) : '',
       'BLACK BASE: the whole image is built on pure black (#000000). At least two thirds of the frame is pure black or very close to it, and the darkest areas are true black: never grey, navy, brown or tinted, and never a light or mid-tone background. Light and colour appear only where the scene describes them, stay restrained, and fall off smoothly into black.',
       `COLOR: the only colours in the image are ${a1} and ${a2}, used sparingly as light and accent; everything else is black and near-black charcoal, with no light grey or mid grey areas, patches or clouds. These hex codes are colour instructions only; never render them as visible text.`,
       `COMPOSITION: ${spaceText} Arrange everything as a deliberate, art-directed composition with a clear visual rhythm, so the frame reads as a finished premium backdrop.`,
@@ -1601,7 +1638,7 @@ class StyleCatalogService {
       // owner 2026-11-24: no floor or plane that reflects the things in the scene
       'NO FLOOR AND NO REFLECTIONS: nothing stands or rests on a floor, ground, tabletop or any other surface plane, and there is no horizon line. Nothing in the image is reflected or mirrored: no glossy floor, no polished or wet ground, no water, no glass or mirror surface showing a reflection of anything.',
       `QUALITY: ${BACKDROP_QUALITY[style.backdrop.kind] || BACKDROP_QUALITY.photo} Never a generic stock wallpaper, never cartoonish, toy-like, plasticky or clip-art. No gears or cogs, no circuit boards, no wireframes, no flowing code, no server racks, no mascots or characters, no people, no fog, haze or smoke.`
-    ].join(' ');
+    ].filter(Boolean).join(' ');
   }
 
   buildColorDirectives(colorOverrides) {
