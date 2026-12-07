@@ -204,7 +204,11 @@ router.get('/me', async (req, res) => {
 
 // ---------------------------------------------------------------- shared backdrops
 const cleanShared = (list) => (Array.isArray(list) ? list.filter((b) => b && b.id && b.path) : []);
-const sharedView = (b) => ({ id: b.id, url: publicUrl(b.path), thumb: publicUrl(b.thumbPath || b.path), added: b.added });
+// `was`: where the copy was made from (a path in this bucket, `temp:<file>`
+// or `service:<id>`). The Studio matches it against its "Recent backdrops",
+// whose own files are deleted after 7 days, so an old tile can switch to the
+// copy kept here (2026-12-07).
+const sharedView = (b) => ({ id: b.id, url: publicUrl(b.path), thumb: publicUrl(b.thumbPath || b.path), added: b.added, was: b.from || null });
 
 router.get('/backdrops', async (req, res) => {
   try {
@@ -242,6 +246,17 @@ router.post('/backdrops', async (req, res) => {
   const tempFile = stored ? null : ownTempFile(req.body && req.body.url);
   const from = stored || (tempFile ? `temp:${path.basename(tempFile)}` : null);
   if (!from) return res.status(400).json({ success: false, error: 'That image cannot be shared from here.' });
+  // one of the shared copies themselves: never copied a second time
+  if (stored && stored.startsWith(`${SHARED_DIR}/`)) {
+    try {
+      const list = cleanShared(await readVersioned(SHARED_DIR, 'index', []));
+      const had = list.find((b) => b.path === stored);
+      if (!had) return res.status(400).json({ success: false, error: 'That image cannot be shared from here.' });
+      return res.json({ success: true, added: false, backdrop: sharedView(had), backdrops: list.map(sharedView) });
+    } catch (e) {
+      return fail(res, e, 'Adding the shared background');
+    }
+  }
   try {
     const result = await inTurn(SHARED_DIR, async () => {
       const list = cleanShared(await readVersioned(SHARED_DIR, 'index', []));

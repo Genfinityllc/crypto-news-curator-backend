@@ -530,6 +530,9 @@ async function updateArticleCoverImage(articleId, coverImageUrl) {
   }
 }
 
+// Files in the root of cover-images that the 7-day cleanup never deletes.
+const KEEP_FOREVER = /^backdrop_/i;
+
 async function cleanupOldCoverImages(maxAgeDays = 7) {
   try {
     const client = getSupabaseClient();
@@ -558,10 +561,15 @@ async function cleanupOldCoverImages(maxAgeDays = 7) {
 
       if (!files || files.length === 0) break;
 
+      // AI backdrops for the Design Studio (`backdrop_<id>_<time>.png`, see
+      // controlNetService) are kept for good (owner 2026-12-07: "We should be
+      // storing them ... so they dont expire after 7 days"). Only generated
+      // article covers expire.
       const toDelete = files
-        .filter(f => f.created_at && new Date(f.created_at) < cutoffDate)
+        .filter(f => f.created_at && new Date(f.created_at) < cutoffDate && !KEEP_FOREVER.test(f.name || ''))
         .map(f => f.name);
 
+      let removed = 0;
       if (toDelete.length > 0) {
         const { error: deleteError } = await client.storage
           .from(bucket)
@@ -570,14 +578,19 @@ async function cleanupOldCoverImages(maxAgeDays = 7) {
         if (deleteError) {
           logger.error(`Storage cleanup delete error: ${deleteError.message}`);
         } else {
-          totalDeleted += toDelete.length;
-          logger.info(`Deleted ${toDelete.length} old cover images (batch at offset ${offset})`);
+          removed = toDelete.length;
+          totalDeleted += removed;
+          logger.info(`Deleted ${removed} old cover images (batch at offset ${offset})`);
         }
       }
 
+      // Oldest first: once a batch reaches files newer than the cutoff there
+      // is nothing older left. Kept files (backdrops, folders) stay at the
+      // front of the list, so the next batch starts after them; deleted ones
+      // have moved out of the list.
+      if (files.some(f => f.created_at && new Date(f.created_at) >= cutoffDate)) break;
       if (files.length < batchSize) break;
-      if (toDelete.length < files.length) break;
-      offset += batchSize;
+      offset += files.length - removed;
     }
 
     logger.info(`Storage cleanup complete: deleted ${totalDeleted} cover images older than ${maxAgeDays} days`);
