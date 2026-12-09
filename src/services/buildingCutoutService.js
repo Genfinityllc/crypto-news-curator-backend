@@ -193,11 +193,94 @@ async function bytes(url) {
   return Buffer.from(r.data);
 }
 
+// Keep only the building (owner 2026-12-09: "the buildings can be stand alone
+// and not have other large elements coming out of them like the blocks from
+// the neon generation"). The prompt already forbids the style's props; this is
+// the safety net after the cut. On a small copy of the mask, every shape is
+// grown a little (so the separate dots of a particle style, a flag and its
+// pole, stay one piece) and the pieces are counted: everything not joined to
+// the largest one, the building, is removed. A prop overlapping the building
+// cannot be told apart this way and stays. -> how many pixels were removed.
+function keepMainShape(data, W, H) {
+  const k = Math.min(1, 600 / Math.max(W, H));
+  const w = Math.max(1, Math.round(W * k));
+  const h = Math.max(1, Math.round(H * k));
+  const on = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const sy = Math.min(H - 1, Math.floor(y / k));
+    for (let x = 0; x < w; x++) {
+      // solid somewhere in this small cell
+      const sx = Math.min(W - 1, Math.floor(x / k));
+      const ex = Math.min(W, Math.ceil((x + 1) / k));
+      const ey = Math.min(H, Math.ceil((y + 1) / k));
+      let hit = 0;
+      for (let yy = sy; yy < ey && !hit; yy++) for (let xx = sx; xx < ex; xx++) if (data[(yy * W + xx) * 4 + 3] > 40) { hit = 1; break; }
+      on[y * w + x] = hit;
+    }
+  }
+  // grow by about 1% of the longer side
+  const r = Math.max(2, Math.round(Math.max(w, h) * 0.01));
+  const grow = (src) => {
+    const a = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let v = 0;
+      for (let d = -r; d <= r && !v; d++) { const xx = x + d; if (xx >= 0 && xx < w && src[y * w + xx]) v = 1; }
+      a[y * w + x] = v;
+    }
+    const b = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let v = 0;
+      for (let d = -r; d <= r && !v; d++) { const yy = y + d; if (yy >= 0 && yy < h && a[yy * w + x]) v = 1; }
+      b[y * w + x] = v;
+    }
+    return b;
+  };
+  const big = grow(on);
+  const label = new Int32Array(w * h);
+  let best = 0;
+  let bestSize = 0;
+  let next = 0;
+  const stack = [];
+  for (let i = 0; i < w * h; i++) {
+    if (!big[i] || label[i]) continue;
+    next += 1;
+    let size = 0;
+    label[i] = next;
+    stack.push(i);
+    while (stack.length) {
+      const j = stack.pop();
+      if (on[j]) size += 1;
+      const x = j % w;
+      const y = (j / w) | 0;
+      if (x > 0 && big[j - 1] && !label[j - 1]) { label[j - 1] = next; stack.push(j - 1); }
+      if (x < w - 1 && big[j + 1] && !label[j + 1]) { label[j + 1] = next; stack.push(j + 1); }
+      if (y > 0 && big[j - w] && !label[j - w]) { label[j - w] = next; stack.push(j - w); }
+      if (y < h - 1 && big[j + w] && !label[j + w]) { label[j + w] = next; stack.push(j + w); }
+    }
+    if (size > bestSize) { bestSize = size; best = next; }
+  }
+  if (next <= 1) return 0;
+  let removed = 0;
+  for (let y = 0; y < H; y++) {
+    const ly = Math.min(h - 1, Math.floor(y * k));
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4 + 3;
+      if (!data[i]) continue;
+      if (label[ly * w + Math.min(w - 1, Math.floor(x * k))] !== best) { data[i] = 0; removed += 1; }
+    }
+  }
+  return removed;
+}
+
 // The remover's PNG -> trimmed, edges cleaned. Also used to clean cut-outs
 // stored before the clean-up existed.
 async function finishCutout(raw) {
   const sharp = require('sharp');
-  const trimmed = await sharp(raw).ensureAlpha().trim({ threshold: 1 }).png().toBuffer().catch(() => sharp(raw).ensureAlpha().png().toBuffer());
+  // only the building, then trim the empty border, then clean the edges
+  const full = await sharp(raw).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  keepMainShape(full.data, full.info.width, full.info.height);
+  const alone = await sharp(full.data, { raw: { width: full.info.width, height: full.info.height, channels: 4 } }).png().toBuffer();
+  const trimmed = await sharp(alone).trim({ threshold: 1 }).png().toBuffer().catch(() => alone);
   const { data, info } = await sharp(trimmed).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   cleanEdges(data, info.width, info.height);
   const cutout = await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).png({ compressionLevel: 9 }).toBuffer();
@@ -239,4 +322,4 @@ async function makeCutout({ building, refUrl, styleId, colors, note, step = () =
   return { cutout: trimmed, original, width, height, prompt, style: brief.name, genId, cutId };
 }
 
-module.exports = { makeCutout, finishCutout, cleanEdges, styleBrief, cutoutPrompt, PRICE };
+module.exports = { makeCutout, finishCutout, cleanEdges, keepMainShape, styleBrief, cutoutPrompt, PRICE };

@@ -67,12 +67,14 @@ const BUILDINGS = [
   { id: 'reichstag', name: 'Reichstag (Bundestag)', place: 'Berlin, Germany', group: 'Germany', aspect: '16:9', keywords: ['bundestag', 'reichstag', 'german parliament', 'berlin', 'germany'] },
   { id: 'deutsche-bank-towers', name: 'Deutsche Bank Twin Towers', place: 'Frankfurt, Germany', group: 'Germany', aspect: '3:4', keywords: ['deutsche bank', 'german bank', 'frankfurt'] },
   { id: 'chancellery', name: 'Federal Chancellery', place: 'Berlin, Germany', group: 'Germany', aspect: '16:9', keywords: ['chancellery', 'chancellor', 'merz', 'german government'] },
+  { id: 'german-finance-ministry', name: 'Federal Ministry of Finance (Germany)', place: 'Berlin, Germany', group: 'Germany', aspect: '21:9', keywords: ['finance ministry', 'ministry of finance', 'finance ministries', 'german finance ministry', 'federal ministry of finance', 'bundesfinanzministerium', 'bmf', 'finance minister', 'germany'] },
   { id: 'frankfurt-boerse', name: 'Frankfurt Stock Exchange', place: 'Frankfurt, Germany', group: 'Germany', aspect: '4:3', keywords: ['frankfurt stock exchange', 'deutsche boerse', 'deutsche börse', 'dax', 'boerse'] },
 
   // ---- France
   { id: 'banque-de-france', name: 'Banque de France', place: 'Paris, France', group: 'France', aspect: '16:9', keywords: ['banque de france', 'bank of france', 'villeroy', 'french central bank'] },
   { id: 'elysee', name: 'Élysée Palace', place: 'Paris, France', group: 'France', aspect: '16:9', keywords: ['elysee', 'élysée', 'macron', 'french president', 'france'] },
   { id: 'assemblee-nationale', name: 'National Assembly (Palais Bourbon)', place: 'Paris, France', group: 'France', aspect: '16:9', keywords: ['national assembly', 'assemblée nationale', 'french parliament'] },
+  { id: 'bercy', name: 'Ministry of Economy and Finance (Bercy)', place: 'Paris, France', group: 'France', aspect: '21:9', keywords: ['finance ministry', 'ministry of finance', 'finance ministries', 'french finance ministry', 'bercy', 'ministry of economy', 'finance minister', 'france'] },
   { id: 'palais-brongniart', name: 'Paris Bourse (Palais Brongniart)', place: 'Paris, France', group: 'France', aspect: '16:9', keywords: ['paris bourse', 'euronext', 'palais brongniart', 'amf'] },
 
   // ---- Europe
