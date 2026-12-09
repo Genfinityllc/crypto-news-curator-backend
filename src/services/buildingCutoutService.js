@@ -28,7 +28,7 @@ const styles = () => {
 };
 
 // clauses about the style's setting rather than its rendering
-const SETTING = /\b(background|backdrop|void|canvas|frame|edges?|corners?|composition|negative space|depth of field|bokeh|environment|floor|ground|wall|horizon|surroundings|positioned|reaching into|around the|scattered|copy space|centered|centred)\b/i;
+const SETTING = /\b(cubes?|shards?|orbs?|spheres?|coins?|tokens?|floating|scattered|elements|particles?|debris|fragments?|background|backdrop|void|canvas|frame|edges?|corners?|composition|negative space|depth of field|bokeh|environment|floor|ground|wall|horizon|surroundings|positioned|reaching into|around the|scattered|copy space|centered|centred)\b/i;
 
 const isDark = (h) => {
   const m = /^#?([0-9a-f]{6})/i.exec(String(h).replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i, '#$1$1$2$2$3$3'));
@@ -81,7 +81,8 @@ function styleBrief(styleId, colors) {
     name: style.name,
     sample,
     black: !base || isDark(base),
-    look: look || style.name,
+    // "... and floating glass cubes": the style's props are left out
+    look: (look || style.name).replace(/,?\s*(?:and|with|plus)\s+(?:\w+\s+){0,3}?(?:floating|scattered|orbiting|flying|falling)\b[^,.;]*/gi, '').trim() || style.name,
     technique,
     colour: colourText ? `${colourText}. These hex codes are colour instructions only; never render them as visible text.` : '',
   };
@@ -107,6 +108,7 @@ function cutoutPrompt(building, brief, note) {
     `STYLE: draw the building in the visual language of the style sample, which is ${brief.look.replace(/[.\s]+$/, '')}.${brief.technique ? ` How the style is drawn in its own sample (apply the same technique, material, light and texture to the building itself; the building keeps its own architecture and does not turn into this subject): ${shorten(brief.technique)}.` : ''}`,
     brief.colour ? `COLOUR: ${brief.colour}` : '',
     extra ? `DIRECTION FROM THE PERSON MAKING THE COVER (it never changes the architecture or the plain background): ${extra}` : '',
+    'ONLY THE BUILDING: the picture contains the building and nothing else. None of the style sample\'s own objects or props: no floating cubes, blocks, shards, crystals, spheres, orbs, coins, tokens, rings, ribbons, sparks, particles or abstract shapes anywhere, not around the building, not in front of it, not behind it, even though the style sample has them. Use the style only for how the building itself is drawn.',
     `ISOLATED FOR A CUT-OUT: the building alone, whole and centred with a small even margin on every side, nothing cropped, on a completely plain, flat, uniform ${ground} background. No sky, clouds, ground, street, plaza, lawn, steps leading away, trees, people, vehicles, neighbouring buildings, cast shadows on the ground, reflections, or glow, haze, sparks or particles spilling onto the background. The outer silhouette of the building is crisp and clearly separated from the background so it can be cut out cleanly.`,
     'SHARP: the whole building is in crisp, sharp focus from end to end, nearest and farthest parts alike: no depth-of-field blur, no out-of-focus or soft areas, no motion blur, no bloom softening its outline, even if the style sample uses blur.',
     'NO TEXT: no legible text, letters, numbers, signs or logos anywhere; an inscription on the building becomes an indistinct carved band. Flags, if the building has them, are plain.',
