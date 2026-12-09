@@ -123,6 +123,7 @@ const BUILDINGS = [
 
 // The reference photo for each building (filled from the vetted picks).
 const REFS = {
+  'doj': { file: "File:US Department of Justice building with road.jpg", license: "Public domain", author: "Voice of America" },
   'assemblee-nationale': { file: "File:Assemblée Nationale Seine.jpg", license: "CC0", author: "Jebulon" },
   'banca-italia': { file: "File:Banca d’Italia, Palazzo Koch, Roma (2015).jpg", license: "Public domain", author: "Carlo Raso" },
   'banco-espana': { file: "File:Banco de España (Madrid) 06.jpg", license: "CC BY-SA 3.0", author: "Luis García (Zaqarbal)" },
