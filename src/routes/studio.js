@@ -427,6 +427,7 @@ router.post('/cutouts', async (req, res) => {
         width: made.width,
         height: made.height,
         service: { picture: made.genId, cut: made.cutId },
+        edges: 1,
         added: Date.now(),
       };
       await writeFile(item.path, made.cutout, 'image/png', '31536000');
@@ -444,6 +445,39 @@ router.post('/cutouts', async (req, res) => {
     }
   })();
 });
+
+// Cut-outs stored before the edge clean-up (2026-12-09) are cleaned once,
+// shortly after the server starts: written under a new name (never in place,
+// see writeVersioned), the index pointed at it, the old files removed.
+async function recleanCutouts() {
+  await inTurn(CUTOUTS_DIR, async () => {
+    const list = cleanCutouts(await readVersioned(CUTOUTS_DIR, 'index', []));
+    const due = list.filter((c) => !c.edges);
+    if (!due.length) return;
+    const sharp = require('sharp');
+    const gone = [];
+    for (const c of due) {
+      try {
+        const raw = await readFile(c.path);
+        if (!raw) continue;
+        const done = await cutoutMaker.finishCutout(raw);
+        const thumb = await sharp(done.cutout).resize(480, 480, { fit: 'inside', withoutEnlargement: true }).png().toBuffer();
+        const path1 = `${CUTOUTS_DIR}/${c.id}_e1.png`;
+        const thumb1 = `${CUTOUTS_DIR}/${c.id}_e1_t.png`;
+        await writeFile(path1, done.cutout, 'image/png', '31536000');
+        await writeFile(thumb1, thumb, 'image/png', '31536000');
+        gone.push(c.path, c.thumbPath);
+        Object.assign(c, { path: path1, thumbPath: thumb1, width: done.width, height: done.height, edges: 1 });
+      } catch (e) {
+        logger.warn(`studio: cleaning cut-out ${c.id} failed: ${e.message}`);
+      }
+    }
+    await writeVersioned(CUTOUTS_DIR, 'index', list);
+    if (gone.length) await removeFiles(gone.filter(Boolean)).catch(() => null);
+    logger.info(`studio: cleaned the edges of ${gone.length / 2} stored cut-out(s)`);
+  });
+}
+setTimeout(() => recleanCutouts().catch((e) => logger.warn(`studio: cut-out clean-up failed: ${e.message}`)), 20000);
 
 router.delete('/cutouts/:id', async (req, res) => {
   const user = await whoIs(req);

@@ -108,9 +108,52 @@ function cutoutPrompt(building, brief, note) {
     brief.colour ? `COLOUR: ${brief.colour}` : '',
     extra ? `DIRECTION FROM THE PERSON MAKING THE COVER (it never changes the architecture or the plain background): ${extra}` : '',
     `ISOLATED FOR A CUT-OUT: the building alone, whole and centred with a small even margin on every side, nothing cropped, on a completely plain, flat, uniform ${ground} background. No sky, clouds, ground, street, plaza, lawn, steps leading away, trees, people, vehicles, neighbouring buildings, cast shadows on the ground, reflections, or glow, haze, sparks or particles spilling onto the background. The outer silhouette of the building is crisp and clearly separated from the background so it can be cut out cleanly.`,
+    'SHARP: the whole building is in crisp, sharp focus from end to end, nearest and farthest parts alike: no depth-of-field blur, no out-of-focus or soft areas, no motion blur, no bloom softening its outline, even if the style sample uses blur.',
     'NO TEXT: no legible text, letters, numbers, signs or logos anywhere; an inscription on the building becomes an indistinct carved band. Flags, if the building has them, are plain.',
     'QUALITY: refined, institutional editorial artwork for a financial news cover. Never cartoonish, toy-like, plasticky or clip-art, and never a generic or made-up building.',
   ].filter(Boolean).join(' ');
+}
+
+// Edge clean-up (owner 2026-12-09: "make sure the cutouts are sharp and dont
+// have sloppy cuts where the background bleeds at the edge"). The remover's
+// soft edge keeps some of the generation's background in its colour, which
+// shows as a dark rim on a lighter cover. Every partly see-through edge pixel
+// takes the colour of the nearest fully solid pixel of the building and keeps
+// its own transparency, so the edge stays smooth but carries no background.
+// Pixels that are almost solid (250 and up) become fully solid.
+// data: RGBA (straight alpha), changed in place.
+function cleanEdges(data, W, H, { solidFrom = 250, reach = 6 } = {}) {
+  const n = W * H;
+  for (let i = 0; i < n; i++) if (data[i * 4 + 3] >= solidFrom) data[i * 4 + 3] = 255;
+  // nearest solid pixel, found by growing outward one ring at a time
+  const src = new Int32Array(n).fill(-1);
+  let front = [];
+  for (let i = 0; i < n; i++) if (data[i * 4 + 3] === 255) src[i] = i;
+  for (let i = 0; i < n; i++) {
+    if (src[i] !== -1) continue;
+    if (data[i * 4 + 3] === 0) continue;
+    const x = i % W, y = (i / W) | 0;
+    if ((x > 0 && src[i - 1] !== -1 && data[(i - 1) * 4 + 3] === 255) || (x < W - 1 && data[(i + 1) * 4 + 3] === 255) || (y > 0 && data[(i - W) * 4 + 3] === 255) || (y < H - 1 && data[(i + W) * 4 + 3] === 255)) front.push(i);
+  }
+  for (let step = 0; step < reach && front.length; step++) {
+    const next = [];
+    for (const i of front) {
+      if (src[i] !== -1) continue;
+      const x = i % W, y = (i / W) | 0;
+      let best = -1, bd = 1e9;
+      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1]) {
+        if (j < 0 || src[j] === -1) continue;
+        const s = src[j], sx = s % W, sy = (s / W) | 0, d = (sx - x) ** 2 + (sy - y) ** 2;
+        if (d < bd) { bd = d; best = s; }
+      }
+      if (best === -1) continue;
+      src[i] = best;
+      data[i * 4] = data[best * 4]; data[i * 4 + 1] = data[best * 4 + 1]; data[i * 4 + 2] = data[best * 4 + 2];
+      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1]) if (j >= 0 && src[j] === -1 && data[j * 4 + 3] > 0) next.push(j);
+    }
+    front = next;
+  }
+  return data;
 }
 
 function key() {
@@ -148,6 +191,17 @@ async function bytes(url) {
   return Buffer.from(r.data);
 }
 
+// The remover's PNG -> trimmed, edges cleaned. Also used to clean cut-outs
+// stored before the clean-up existed.
+async function finishCutout(raw) {
+  const sharp = require('sharp');
+  const trimmed = await sharp(raw).ensureAlpha().trim({ threshold: 1 }).png().toBuffer().catch(() => sharp(raw).ensureAlpha().png().toBuffer());
+  const { data, info } = await sharp(trimmed).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  cleanEdges(data, info.width, info.height);
+  const cutout = await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).png({ compressionLevel: 9 }).toBuffer();
+  return { cutout, width: info.width, height: info.height, data, info };
+}
+
 /**
  * Make one cut-out. -> { cutout (PNG, trimmed), original (PNG as generated),
  * width, height, prompt, style }
@@ -174,15 +228,13 @@ async function makeCutout({ building, refUrl, styleId, colors, note, step = () =
   step('Storing it', 90);
   const sharp = require('sharp');
   const [original, raw] = await Promise.all([bytes(drawn), bytes(cutUrl)]);
-  // trim the empty border, then check that something is left
-  const trimmed = await sharp(raw).ensureAlpha().trim({ threshold: 1 }).png().toBuffer().catch(() => sharp(raw).ensureAlpha().png().toBuffer());
-  const { data, info } = await sharp(trimmed).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { cutout: trimmed, width, height, data, info } = await finishCutout(raw);
   let solid = 0;
   for (let i = 3; i < data.length; i += 4) if (data[i] > 128) solid += 1;
   if (solid < info.width * info.height * 0.05 || info.width < 64 || info.height < 64) {
     throw new Error('The cut-out came back nearly empty. Try again, or try another style.');
   }
-  return { cutout: trimmed, original, width: info.width, height: info.height, prompt, style: brief.name, genId, cutId };
+  return { cutout: trimmed, original, width, height, prompt, style: brief.name, genId, cutId };
 }
 
-module.exports = { makeCutout, styleBrief, cutoutPrompt, PRICE };
+module.exports = { makeCutout, finishCutout, cleanEdges, styleBrief, cutoutPrompt, PRICE };
