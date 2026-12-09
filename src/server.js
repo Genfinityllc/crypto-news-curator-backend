@@ -739,6 +739,7 @@ const NETWORKS_LIST = [
   { symbol: 'USDC', name: 'USD Coin', type: 'network' },
   { symbol: 'USDT', name: 'Tether', type: 'network' },
   { symbol: 'ZEC', name: 'Zcash', type: 'network' },
+  { symbol: 'CANTON_FULL', name: 'Canton (lime C, white wordmark)', type: 'network' },
   { symbol: 'CANTON', name: 'Canton', type: 'network' },
   { symbol: 'CANTONSIMPLE', name: 'Canton Simple', type: 'network', supabaseUrl: 'https://daqxnvcfmepjzcgfdrdf.supabase.co/storage/v1/object/public/logos/CANTONSIMPLE.png' },
   { symbol: 'MONAD', name: 'Monad', type: 'network' },
