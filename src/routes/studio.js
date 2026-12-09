@@ -326,7 +326,6 @@ const COMMONS_UA = 'GenfinityCoverStudio/1.0 (building reference photos)';
 
 const commonsFile = (file) => String(file || '').replace(/^File:/, '').replace(/ /g, '_');
 const commonsThumb = (file, width) => `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(commonsFile(file))}?width=${width}`;
-const commonsPage = (file) => `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(commonsFile(file))}`;
 
 const buildingView = (b) => ({
   id: b.id,
@@ -335,11 +334,14 @@ const buildingView = (b) => ({
   group: b.group,
   aspect: b.aspect,
   keywords: b.keywords,
-  ref: { thumb: commonsThumb(b.ref.file, 480), page: commonsPage(b.ref.file), license: b.ref.license, author: b.ref.author },
+  // the reference photo stays behind the scenes (owner 2026-12-09: "the
+  // reference of the building should live behind the scenes not as
+  // thumbnails"); the list only says whether it is ready
+  ready: !!b.ref,
 });
 
 router.get('/buildings', (req, res) => {
-  res.json({ success: true, groups: GROUPS, price: cutoutMaker.PRICE, dayLimit: CUTOUT_DAY_LIMIT, buildings: BUILDINGS.filter((b) => b.ref).map(buildingView) });
+  res.json({ success: true, groups: GROUPS, price: cutoutMaker.PRICE, dayLimit: CUTOUT_DAY_LIMIT, buildings: BUILDINGS.map(buildingView) });
 });
 
 const cleanCutouts = (list) => (Array.isArray(list) ? list.filter((c) => c && c.id && c.path) : []);
