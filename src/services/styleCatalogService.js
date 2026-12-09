@@ -107,11 +107,24 @@ function directionClause(direction, { blackBase = false } = {}) {
   ].join(' ');
 }
 
+// owner 2026-12-09: the calm space kept coming out as a glass pane or platform
+// in the middle. It is open background, never an object.
+const OPEN_SPACE = 'That calm space is simply open, empty background: the same backdrop continuing through it, with nothing placed in it. It is NOT an object: no pane, panel, sheet of glass, slab, card, screen, window, frame, plate, platform or surface marks it out.';
+
+/**
+ * Owner 2026-12-09: never a floor, a platform or a pane of glass on any style.
+ * Clauses in a style's own wording that put things on a floor or surface are
+ * dropped (_dropSurfaces), and every prompt carries one of these rules.
+ */
+const SURFACE_CLAUSE = /\b(floor|floors|tabletop|pedestal|plinth|podium|platform|horizon)\b|\b(surface|ground)\s+(below|beneath)\b|\babove an? [^,]*\bsurface\b|\breflections?\s+beneath\b/i;
+const NO_SURFACES = 'NO FLOOR, NO PLATFORM, NO PANE: everything floats in open space. Nothing stands or rests on a floor, ground, stage, platform, pedestal, plinth, podium, tabletop or any other surface plane, there is no reflective floor and no horizon line. There is no large pane, panel, sheet of glass, slab, card, screen, window, frame or rectangular plate anywhere in the image, least of all in the middle: any glass, metal or paper pieces the style uses stay small, scattered and toward the edges.';
+const NO_SURFACES_LOGO = 'NO FLOOR, NO PLATFORM: the logo and every element float in open space. Nothing stands or rests on a floor, ground, stage, platform, pedestal, plinth, podium, tabletop or any other surface plane, there is no reflective floor beneath and no horizon line, and there is no large pane, panel, sheet of glass, slab or plate anywhere in the scene.';
+
 const BACKDROP_SPACE = {
-  center: 'Keep the central area of the frame (roughly the middle 45 percent of the width) calm and uncluttered: smooth, low-detail, evenly toned space where a logo will be placed later. Concentrate the forms and visual interest toward the left and right edges and the corners so they frame the center.',
-  left: 'Keep the LEFT half of the frame calm and uncluttered: smooth, low-detail, evenly toned space where a logo and headline will be placed later. Concentrate the forms and visual interest in the right third of the frame.',
-  right: 'Keep the RIGHT half of the frame calm and uncluttered: smooth, low-detail, evenly toned space where a logo and headline will be placed later. Concentrate the forms and visual interest in the left third of the frame.',
-  bottom: 'Keep the lower third of the frame calm, darker and low-detail so a headline placed there stays legible. Concentrate the forms and visual interest in the upper two thirds.',
+  center: 'Keep the central area of the frame (roughly the middle 45 percent of the width) calm and uncluttered: smooth, low-detail open background where a logo will be placed later. Concentrate the forms and visual interest toward the left and right edges and the corners so they frame the center. ' + OPEN_SPACE,
+  left: 'Keep the LEFT half of the frame calm and uncluttered: smooth, low-detail open background where a logo and headline will be placed later. Concentrate the forms and visual interest in the right third of the frame. ' + OPEN_SPACE,
+  right: 'Keep the RIGHT half of the frame calm and uncluttered: smooth, low-detail open background where a logo and headline will be placed later. Concentrate the forms and visual interest in the left third of the frame. ' + OPEN_SPACE,
+  bottom: 'Keep the lower third of the frame calm, darker and low-detail so a headline placed there stays legible. Concentrate the forms and visual interest in the upper two thirds. ' + OPEN_SPACE,
   none: 'Distribute the forms across the whole frame with balanced density, and keep overall contrast moderate so a logo and headline placed on top stay legible.'
 };
 
@@ -1144,6 +1157,9 @@ class StyleCatalogService {
       prompt += `. LOGO: ${logoDirectives.join('. ')}.`;
     }
 
+    prompt = this._dropSurfaces(prompt);
+    prompt += `, ${NO_SURFACES_LOGO}`;
+
     // Detect if glow is explicitly disabled anywhere (scene or any logo)
     const sceneGlowOff = colorOverrides && colorOverrides.accentLightColor === 'none';
     const anyLogoGlowOff = (isPerLogoArray
@@ -1176,6 +1192,10 @@ class StyleCatalogService {
    * Goal: remove anything that would re-introduce glow language that the
    * negative directives are trying to suppress.
    */
+  _dropSurfaces(prompt) {
+    return prompt.split(/,\s+/).filter(c => !SURFACE_CLAUSE.test(c)).join(', ');
+  }
+
   _stripGlow(prompt) {
     // Generic glow/rim/edge phrases (with adjective slot)
     prompt = prompt.replace(/\bwith\s+(?:[a-z#0-9 \-]+?)?\s*inner glow\b/gi, 'with 3D depth');
@@ -1556,6 +1576,7 @@ class StyleCatalogService {
       elements && !directed ? `FORMS: abstract ${elements} rendered in the same material and lighting, at varied sizes and depths.` : '',
       directed ? directionClause(directed) : '',
       `COMPOSITION: ${spaceText} Arrange everything as a deliberate, art-directed composition with layered depth (foreground, midground, background), a considered lighting falloff and a clear visual rhythm, so the frame reads as a finished premium backdrop and never as an empty void.`,
+      NO_SURFACES,
       `QUALITY: restrained, sophisticated, institutional art direction with physically plausible materials and lighting. Never cartoonish, toy-like, plasticky or clip-art. No gears or cogs, no circuit boards, no wireframes, no flowing code, no server racks, no mascots or cartoon characters${ATMOSPHERIC_STYLES.has(styleId) ? '' : ', no fog, haze or smoke'}.`
     ];
     const colorText = this.buildColorDirectives(colorOverrides);
@@ -1606,12 +1627,14 @@ class StyleCatalogService {
     const scene = raw
       .split(/,\s+|(?<=[.!])\s+|\s+[—–-]\s+/)
       .map(c => c.trim().replace(/[.,;:]+$/, ''))
-      .filter(c => c.length > 2 && !DROP.test(c))
+      .filter(c => c.length > 2 && !DROP.test(c) && !SURFACE_CLAUSE.test(c))
+      .map(c => c.replace(/\bslab of carved rock\b/i, 'broken fragments of carved rock'))
       .join(', ');
 
     const look = (style.description || '')
       .replace(/\s+(behind|around|beneath|under|framing|for)\s+(a|an|the)\s+[^,.;:]*\blogo\b[^,.;:]*/gi, '')
       .replace(/\b(the\s+)?logo(s)?\b/gi, '')
+      .replace(/\binto a monumental stone slab\b/i, 'into rough-hewn stone')
       .replace(/\s{2,}/g, ' ')
       .trim();
 
@@ -1648,6 +1671,8 @@ class StyleCatalogService {
         : 'NO LIGHT IN THE CALM AREA: that calm area is flat, unlit pure black, the darkest part of the image. No spotlight, no glow, no lit patch, no light pool, no haze and no brighter tone there, and no bright middle with dark corners. All light and colour stay out at the edges and corners.',
       // owner 2026-11-24: no floor or plane that reflects the things in the scene
       'NO FLOOR AND NO REFLECTIONS: nothing stands or rests on a floor, ground, tabletop or any other surface plane, and there is no horizon line. Nothing in the image is reflected or mirrored: no glossy floor, no polished or wet ground, no water, no glass or mirror surface showing a reflection of anything.',
+      // owner 2026-12-09: no platform or pane of glass on any style
+      'NO PLATFORM AND NO PANE: no stage, platform, pedestal, plinth or podium, and no large pane, panel, sheet of glass, slab, card, screen, window, frame or rectangular plate anywhere in the image, least of all in the middle.',
       `QUALITY: ${BACKDROP_QUALITY[style.backdrop.kind] || BACKDROP_QUALITY.photo} Never a generic stock wallpaper, never cartoonish, toy-like, plasticky or clip-art. No gears or cogs, no circuit boards, no wireframes, no flowing code, no server racks, no mascots or characters, no people, no fog, haze or smoke.`
     ].filter(Boolean).join(' ');
   }
