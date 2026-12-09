@@ -1542,6 +1542,35 @@ class StyleCatalogService {
     const style = this.styles[styleId] || Object.values(this.styles)[0];
     if (style.backdrop) return this._blackBackdropPrompt(style, colorOverrides, copySpace, direction);
     const directed = cleanDirection(direction);
+    const { scene, look, elements } = this._sceneOf(style, colorOverrides, customSubject, patternOverrides);
+
+    const SPACE = BACKDROP_SPACE;
+    const spaceText = SPACE[copySpace] || SPACE.center;
+
+    const ATMOSPHERIC_STYLES = new Set(['30_neon_smoke']);
+    const parts = [
+      'Abstract editorial BACKDROP plate for a financial news cover, wide 2:1 composition. This image is a background only: it contains NO logo, NO emblem, NO symbol, NO coin faces, NO letters, NO numbers, NO text and NO user interface of any kind.',
+      look ? `LOOK AND MATERIAL: ${look}.` : '',
+      scene ? `SCENE: ${scene}.` : '',
+      // with a direction, the style's own default forms give way to it
+      elements && !directed ? `FORMS: abstract ${elements} rendered in the same material and lighting, at varied sizes and depths.` : '',
+      directed ? directionClause(directed) : '',
+      `COMPOSITION: ${spaceText} Arrange everything as a deliberate, art-directed composition with layered depth (foreground, midground, background), a considered lighting falloff and a clear visual rhythm, so the frame reads as a finished premium backdrop and never as an empty void.`,
+      `QUALITY: restrained, sophisticated, institutional art direction with physically plausible materials and lighting. Never cartoonish, toy-like, plasticky or clip-art. No gears or cogs, no circuit boards, no wireframes, no flowing code, no server racks, no mascots or cartoon characters${ATMOSPHERIC_STYLES.has(styleId) ? '' : ', no fog, haze or smoke'}.`
+    ];
+    const colorText = this.buildColorDirectives(colorOverrides);
+    if (colorText) {
+      parts.push(`COLOR: ${colorText}. These hex codes are colour instructions only; never render them as visible text.`);
+    }
+    return parts.filter(Boolean).join(' ');
+  }
+
+  /**
+   * A logo style's environment, material and lighting with everything about
+   * the logo taken out: { scene, look, elements }. Used for backdrops and for
+   * building cut-outs.
+   */
+  _sceneOf(style, colorOverrides = null, customSubject = null, patternOverrides = null) {
     let raw = style.prompt('');
 
     if (style.patternOptions?.enabled) {
@@ -1586,25 +1615,7 @@ class StyleCatalogService {
       .replace(/\s{2,}/g, ' ')
       .trim();
 
-    const SPACE = BACKDROP_SPACE;
-    const spaceText = SPACE[copySpace] || SPACE.center;
-
-    const ATMOSPHERIC_STYLES = new Set(['30_neon_smoke']);
-    const parts = [
-      'Abstract editorial BACKDROP plate for a financial news cover, wide 2:1 composition. This image is a background only: it contains NO logo, NO emblem, NO symbol, NO coin faces, NO letters, NO numbers, NO text and NO user interface of any kind.',
-      look ? `LOOK AND MATERIAL: ${look}.` : '',
-      scene ? `SCENE: ${scene}.` : '',
-      // with a direction, the style's own default forms give way to it
-      elements && !directed ? `FORMS: abstract ${elements} rendered in the same material and lighting, at varied sizes and depths.` : '',
-      directed ? directionClause(directed) : '',
-      `COMPOSITION: ${spaceText} Arrange everything as a deliberate, art-directed composition with layered depth (foreground, midground, background), a considered lighting falloff and a clear visual rhythm, so the frame reads as a finished premium backdrop and never as an empty void.`,
-      `QUALITY: restrained, sophisticated, institutional art direction with physically plausible materials and lighting. Never cartoonish, toy-like, plasticky or clip-art. No gears or cogs, no circuit boards, no wireframes, no flowing code, no server racks, no mascots or cartoon characters${ATMOSPHERIC_STYLES.has(styleId) ? '' : ', no fog, haze or smoke'}.`
-    ];
-    const colorText = this.buildColorDirectives(colorOverrides);
-    if (colorText) {
-      parts.push(`COLOR: ${colorText}. These hex codes are colour instructions only; never render them as visible text.`);
-    }
-    return parts.filter(Boolean).join(' ');
+    return { scene, look, elements };
   }
 
   /**

@@ -304,6 +304,166 @@ router.delete('/backdrops/:id', async (req, res) => {
   }
 });
 
+// ---------------------------------------------------------------- building cut-outs
+// Real buildings drawn in the style picked for AI backdrops and cut out of
+// their background (owner 2026-12-09). Making one is in
+// services/buildingCutoutService.js; this keeps the shared list of cut-outs,
+// which everyone using the Studio sees, so a building in a style is paid for
+// once. Files live in `studio/cutouts/` (kept for good: the 7-day cleanup does
+// not look inside folders). Each building's reference photo is copied from
+// Wikimedia Commons into `studio/building-refs/` the first time it is used,
+// and the image service reads it from there.
+const { BUILDINGS, GROUPS, byId: buildingById } = require('../data/buildings');
+const cutoutMaker = require('../services/buildingCutoutService');
+const coverJobs = require('../services/coverJobService');
+
+const CUTOUTS_DIR = 'studio/cutouts';
+const REFS_DIR = 'studio/building-refs';
+const MAX_CUTOUTS = 2000;
+// how many cut-outs the server makes per day (UTC), for everyone together
+const CUTOUT_DAY_LIMIT = Number(process.env.STUDIO_CUTOUT_DAY_LIMIT) || 40;
+const COMMONS_UA = 'GenfinityCoverStudio/1.0 (building reference photos)';
+
+const commonsFile = (file) => String(file || '').replace(/^File:/, '').replace(/ /g, '_');
+const commonsThumb = (file, width) => `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(commonsFile(file))}?width=${width}`;
+const commonsPage = (file) => `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(commonsFile(file))}`;
+
+const buildingView = (b) => ({
+  id: b.id,
+  name: b.name,
+  place: b.place,
+  group: b.group,
+  aspect: b.aspect,
+  keywords: b.keywords,
+  ref: { thumb: commonsThumb(b.ref.file, 480), page: commonsPage(b.ref.file), license: b.ref.license, author: b.ref.author },
+});
+
+router.get('/buildings', (req, res) => {
+  res.json({ success: true, groups: GROUPS, price: cutoutMaker.PRICE, dayLimit: CUTOUT_DAY_LIMIT, buildings: BUILDINGS.filter((b) => b.ref).map(buildingView) });
+});
+
+const cleanCutouts = (list) => (Array.isArray(list) ? list.filter((c) => c && c.id && c.path) : []);
+const cutoutView = (c) => ({
+  id: c.id,
+  building: c.building,
+  buildingName: c.buildingName,
+  style: c.style,
+  styleName: c.styleName,
+  note: c.note || '',
+  url: publicUrl(c.path),
+  thumb: publicUrl(c.thumbPath || c.path),
+  width: c.width,
+  height: c.height,
+  added: c.added,
+});
+
+router.get('/cutouts', async (req, res) => {
+  try {
+    const list = cleanCutouts(await readVersioned(CUTOUTS_DIR, 'index', []));
+    res.json({ success: true, cutouts: list.map(cutoutView) });
+  } catch (e) {
+    fail(res, e, 'Loading the building cut-outs');
+  }
+});
+
+// The reference photo, copied into this project's storage once.
+const refsHere = new Set();
+async function referenceUrl(b) {
+  const p = `${REFS_DIR}/${b.id}.jpg`;
+  if (!refsHere.has(p)) {
+    const names = await listFolder(REFS_DIR).catch(() => []);
+    names.forEach((n) => refsHere.add(`${REFS_DIR}/${n}`));
+  }
+  if (!refsHere.has(p)) {
+    const r = await fetch(commonsThumb(b.ref.file, 1600), { headers: { 'User-Agent': COMMONS_UA }, redirect: 'follow' });
+    if (!r.ok) throw new Error(`reference photo ${r.status}`);
+    const sharp = require('sharp');
+    const jpg = await sharp(Buffer.from(await r.arrayBuffer())).rotate().resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 90 }).toBuffer();
+    await writeFile(p, jpg, 'image/jpeg', '31536000');
+    refsHere.add(p);
+  }
+  return publicUrl(p);
+}
+
+let cutDay = { day: '', count: 0 };
+
+router.post('/cutouts', async (req, res) => {
+  const body = req.body || {};
+  const b = buildingById(String(body.building || ''));
+  if (!b || !b.ref) return res.status(400).json({ success: false, error: 'Pick a building from the list.' });
+  const styleId = String(body.styleId || '');
+  if (!cutoutMaker.styleBrief(styleId, null)) return res.status(400).json({ success: false, error: 'Pick a style first (the same list as AI backdrops).' });
+  const today = new Date().toISOString().slice(0, 10);
+  if (cutDay.day !== today) cutDay = { day: today, count: 0 };
+  if (cutDay.count >= CUTOUT_DAY_LIMIT) return res.status(429).json({ success: false, error: `Today's limit of ${CUTOUT_DAY_LIMIT} building cut-outs is reached. It resets at midnight UTC.` });
+  cutDay.count += 1;
+  const pick = (v) => (typeof v === 'string' && /^#[0-9a-f]{3,8}$/i.test(v) ? v : undefined);
+  const c = body.colors || {};
+  const colors = c && typeof c === 'object' ? { bgColor: pick(c.bgColor), elementColor: pick(c.elementColor), accentLightColor: pick(c.accentLightColor), lightingColor: pick(c.lightingColor) } : null;
+  const note = typeof body.note === 'string' ? body.note.slice(0, 300) : '';
+  const job = coverJobs.createJob({ title: `${b.name} cut-out` });
+  res.json({ success: true, jobId: job.id, price: cutoutMaker.PRICE });
+
+  (async () => {
+    const step = (stepLabel, progress) => coverJobs.updateJob(job.id, { stepLabel, progress });
+    try {
+      step('Getting the reference photo', 8);
+      const refUrl = await referenceUrl(b);
+      const made = await cutoutMaker.makeCutout({ building: b, refUrl, styleId, colors, note, step });
+      const sharp = require('sharp');
+      const id = `c-${Date.now().toString(36)}-${crypto.randomBytes(5).toString('hex')}`;
+      const thumb = await sharp(made.cutout).resize(480, 480, { fit: 'inside', withoutEnlargement: true }).png().toBuffer();
+      const original = await sharp(made.original).jpeg({ quality: 90 }).toBuffer();
+      const item = {
+        id,
+        building: b.id,
+        buildingName: b.name,
+        style: styleId,
+        styleName: made.style,
+        note,
+        path: `${CUTOUTS_DIR}/${id}.png`,
+        thumbPath: `${CUTOUTS_DIR}/${id}_t.png`,
+        originalPath: `${CUTOUTS_DIR}/${id}_src.jpg`,
+        width: made.width,
+        height: made.height,
+        service: { picture: made.genId, cut: made.cutId },
+        added: Date.now(),
+      };
+      await writeFile(item.path, made.cutout, 'image/png', '31536000');
+      await writeFile(item.thumbPath, thumb, 'image/png', '31536000');
+      await writeFile(item.originalPath, original, 'image/jpeg', '31536000');
+      await inTurn(CUTOUTS_DIR, async () => {
+        const list = cleanCutouts(await readVersioned(CUTOUTS_DIR, 'index', []));
+        await writeVersioned(CUTOUTS_DIR, 'index', [item, ...list].slice(0, MAX_CUTOUTS));
+      });
+      logger.info(`studio: building cut-out ${id} (${b.id}, ${styleId}) stored`);
+      coverJobs.updateJob(job.id, { status: 'completed', progress: 100, stepLabel: 'Done', result: { cutout: cutoutView(item) } });
+    } catch (e) {
+      logger.warn(`studio: building cut-out failed (${b.id}, ${styleId}): ${e.message}`);
+      coverJobs.updateJob(job.id, { status: 'failed', error: e.message || 'The cut-out failed.' });
+    }
+  })();
+});
+
+router.delete('/cutouts/:id', async (req, res) => {
+  const user = await whoIs(req);
+  if (!isOwner(user)) return res.status(403).json({ success: false, error: 'Only the owner account can remove building cut-outs.' });
+  try {
+    const list = await inTurn(CUTOUTS_DIR, async () => {
+      const all = cleanCutouts(await readVersioned(CUTOUTS_DIR, 'index', []));
+      const gone = all.find((c) => c.id === req.params.id);
+      if (!gone) return all;
+      const next = all.filter((c) => c !== gone);
+      await writeVersioned(CUTOUTS_DIR, 'index', next);
+      await removeFiles([gone.path, gone.thumbPath, gone.originalPath].filter(Boolean)).catch(() => null);
+      return next;
+    });
+    res.json({ success: true, cutouts: list.map(cutoutView) });
+  } catch (e) {
+    fail(res, e, 'Removing the building cut-out');
+  }
+});
+
 // ---------------------------------------------------------------- recovery
 // Backdrops generated before 2026-11-18 were never put in storage (see the
 // CLAUDE.md note) and were lost from this server. The image service keeps its

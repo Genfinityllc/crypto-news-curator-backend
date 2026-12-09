@@ -1,0 +1,188 @@
+// Building cut-outs for the Cover Studio (owner 2026-12-09). A real building,
+// redrawn in the style picked for AI backdrops, then cut out of its background
+// so it sits on the cover as its own piece.
+//
+// Two pictures go to Nano Banana Pro (edit): image 1 is a real photograph of
+// the building (its reference in src/data/buildings.js), the authority on the
+// architecture ("so we dont veer away from the actual look of the correct
+// architecture of the buildings"); image 2 is the style's own sample, used
+// only for the look. The result is then run through WaveSpeed's background
+// remover, which gives a transparent PNG. Cost: one Nano Banana Pro picture at
+// 2k ($0.14) plus the remover ($0.004).
+//
+// This file only makes pictures; storing them and the list of cut-outs is in
+// src/routes/studio.js.
+
+const axios = require('axios');
+const StyleCatalogService = require('./styleCatalogService');
+
+const API = 'https://api.wavespeed.ai/api/v3';
+const EDIT = `${API}/google/nano-banana-pro/edit`;
+const REMOVER = `${API}/wavespeed-ai/image-background-remover`;
+const PRICE = 0.144; // dollars per cut-out: the picture and the cut
+
+let catalog = null;
+const styles = () => {
+  if (!catalog) catalog = new StyleCatalogService();
+  return catalog;
+};
+
+// clauses about the style's setting rather than its rendering
+const SETTING = /\b(background|backdrop|void|canvas|frame|edges?|corners?|composition|negative space|depth of field|bokeh|environment|floor|ground|wall|horizon|surroundings|positioned|reaching into|around the|scattered|copy space|centered|centred)\b/i;
+
+const isDark = (h) => {
+  const m = /^#?([0-9a-f]{6})/i.exec(String(h).replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i, '#$1$1$2$2$3$3'));
+  if (!m) return true;
+  const n = parseInt(m[1], 16);
+  const lum = (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+  return lum < 0.3;
+};
+
+const hex = (v) => (typeof v === 'string' && /^#[0-9a-f]{3,8}$/i.test(v.trim()) ? v.trim() : '');
+
+// Free text the person adds ("seen at night", "from the river"): plain, short.
+function cleanNote(text) {
+  if (typeof text !== 'string') return '';
+  return text.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
+}
+
+// The style as words, plus the address of its sample picture.
+function styleBrief(styleId, colors) {
+  const cat = styles();
+  const style = cat.styles[styleId];
+  if (!style) return null;
+  const sample = `${cat.baseUrl}/api/style-catalog/image/${style.id}?v=3`;
+  if (style.backdrop) {
+    // a black backdrop style: two accents on black, light and texture from the style
+    const d = style.defaultColors || {};
+    const a1 = hex(colors && colors.elementColor) || d.elementColor || '#ffffff';
+    const a2 = hex(colors && colors.accentLightColor) || d.accentLightColor || a1;
+    const fill = (t) => t.replace(/\{\{A1\}\}/g, a1).replace(/\{\{A2\}\}/g, a2);
+    return {
+      name: style.name,
+      sample,
+      black: true,
+      look: style.backdrop.look,
+      technique: fill(style.backdrop.scene),
+      colour: `The only colours are ${a1} and ${a2}, used as the style uses them; everything else is black and near-black. These hex codes are colour instructions only; never render them as visible text.`,
+    };
+  }
+  const overrides = colors && (colors.bgColor || colors.elementColor || colors.accentLightColor) ? colors : null;
+  const { scene, look } = cat._sceneOf(style, overrides);
+  const colourText = cat.buildColorDirectives(overrides);
+  // only how things are drawn: the style's background, framing and layout
+  // would fight the plain background a cut-out needs
+  const technique = scene
+    .split(/,\s+/)
+    .filter((c) => !SETTING.test(c))
+    .join(', ');
+  const base = hex(colors && colors.bgColor) || (style.defaultColors && style.defaultColors.bgColor) || '';
+  return {
+    name: style.name,
+    sample,
+    black: !base || isDark(base),
+    look: look || style.name,
+    technique,
+    colour: colourText ? `${colourText}. These hex codes are colour instructions only; never render them as visible text.` : '',
+  };
+}
+
+// at most about 700 characters, cut at a clause, no closing full stop
+function shorten(text) {
+  let t = String(text || '').trim();
+  if (t.length > 700) {
+    const cut = t.slice(0, 700);
+    const at = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf(', '));
+    t = at > 300 ? cut.slice(0, at) : cut;
+  }
+  return t.replace(/[.,;:\s]+$/, '');
+}
+
+function cutoutPrompt(building, brief, note) {
+  const extra = cleanNote(note);
+  const ground = brief.black ? 'pure black (#000000)' : 'neutral mid grey (#808080)';
+  return [
+    `Image 1 is a PHOTOGRAPH of the real ${building.name} in ${building.place}. It is the authority on the architecture: reproduce exactly this building with its true proportions, number of storeys, columns, windows, domes, towers, roofline, ornament and overall silhouette, seen from the same angle as in the photograph. Do not invent, add, remove, simplify or rearrange any architectural element. Ignore everything around the building in the photograph: sky, trees, street, people, vehicles, fences and other buildings.`,
+    'Image 2 is a STYLE SAMPLE only. Take from it only the look: the rendering technique, material, lighting, colour treatment and texture. Do not copy its subject, its composition or its background, and never copy any logo, coin, symbol, letter or number from it.',
+    `STYLE: draw the building in the visual language of the style sample, which is ${brief.look.replace(/[.\s]+$/, '')}.${brief.technique ? ` How the style is drawn in its own sample (apply the same technique, material, light and texture to the building itself; the building keeps its own architecture and does not turn into this subject): ${shorten(brief.technique)}.` : ''}`,
+    brief.colour ? `COLOUR: ${brief.colour}` : '',
+    extra ? `DIRECTION FROM THE PERSON MAKING THE COVER (it never changes the architecture or the plain background): ${extra}` : '',
+    `ISOLATED FOR A CUT-OUT: the building alone, whole and centred with a small even margin on every side, nothing cropped, on a completely plain, flat, uniform ${ground} background. No sky, clouds, ground, street, plaza, lawn, steps leading away, trees, people, vehicles, neighbouring buildings, cast shadows on the ground, reflections, or glow, haze, sparks or particles spilling onto the background. The outer silhouette of the building is crisp and clearly separated from the background so it can be cut out cleanly.`,
+    'NO TEXT: no legible text, letters, numbers, signs or logos anywhere; an inscription on the building becomes an indistinct carved band. Flags, if the building has them, are plain.',
+    'QUALITY: refined, institutional editorial artwork for a financial news cover. Never cartoonish, toy-like, plasticky or clip-art, and never a generic or made-up building.',
+  ].filter(Boolean).join(' ');
+}
+
+function key() {
+  const k = process.env.WAVESPEED_API_KEY;
+  if (!k) throw new Error('The image service is not set up on the server.');
+  return k;
+}
+
+async function submit(url, body) {
+  const r = await axios.post(url, body, { headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key()}` }, timeout: 60000 });
+  const d = (r.data && (r.data.data || r.data)) || {};
+  if (!d.id) throw new Error('The image service did not accept the request.');
+  return d.id;
+}
+
+// -> the first output address; waits up to `seconds`
+async function outcome(id, seconds) {
+  for (let i = 0; i < seconds / 2; i += 1) {
+    await new Promise((r) => setTimeout(r, 2000));
+    let d;
+    try {
+      const r = await axios.get(`${API}/predictions/${id}/result`, { headers: { Authorization: `Bearer ${key()}` }, timeout: 15000 });
+      d = r.data && r.data.data;
+    } catch (e) {
+      continue; // a slow poll is not a failure
+    }
+    if (d && d.status === 'completed' && d.outputs && d.outputs[0]) return d.outputs[0];
+    if (d && d.status === 'failed') throw new Error(d.error ? `The image service failed: ${String(d.error).slice(0, 160)}` : 'The image service failed.');
+  }
+  throw new Error('The image service took too long.');
+}
+
+async function bytes(url) {
+  const r = await axios.get(url, { responseType: 'arraybuffer', timeout: 60000 });
+  return Buffer.from(r.data);
+}
+
+/**
+ * Make one cut-out. -> { cutout (PNG, trimmed), original (PNG as generated),
+ * width, height, prompt, style }
+ * step(label, progress) reports progress.
+ */
+async function makeCutout({ building, refUrl, styleId, colors, note, step = () => {} }) {
+  const brief = styleBrief(styleId, colors);
+  if (!brief) throw new Error('That style is not available.');
+  const prompt = cutoutPrompt(building, brief, note);
+  step('Drawing the building', 15);
+  const genId = await submit(EDIT, {
+    enable_base64_output: false,
+    enable_sync_mode: false,
+    images: [refUrl, brief.sample],
+    prompt,
+    resolution: '2k',
+    aspect_ratio: building.aspect || '16:9',
+    output_format: 'png',
+  });
+  const drawn = await outcome(genId, 240);
+  step('Cutting it out', 70);
+  const cutId = await submit(REMOVER, { image: drawn, enable_base64_output: false, enable_sync_mode: false });
+  const cutUrl = await outcome(cutId, 240);
+  step('Storing it', 90);
+  const sharp = require('sharp');
+  const [original, raw] = await Promise.all([bytes(drawn), bytes(cutUrl)]);
+  // trim the empty border, then check that something is left
+  const trimmed = await sharp(raw).ensureAlpha().trim({ threshold: 1 }).png().toBuffer().catch(() => sharp(raw).ensureAlpha().png().toBuffer());
+  const { data, info } = await sharp(trimmed).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  let solid = 0;
+  for (let i = 3; i < data.length; i += 4) if (data[i] > 128) solid += 1;
+  if (solid < info.width * info.height * 0.05 || info.width < 64 || info.height < 64) {
+    throw new Error('The cut-out came back nearly empty. Try again, or try another style.');
+  }
+  return { cutout: trimmed, original, width: info.width, height: info.height, prompt, style: brief.name, genId, cutId };
+}
+
+module.exports = { makeCutout, styleBrief, cutoutPrompt, PRICE };
